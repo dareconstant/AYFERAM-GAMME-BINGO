@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>አይፈራም ጋሜ ቢንጎ - AYFERAM GAME BINGO</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f111a;
+            color: white;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #333a4e; border-radius: 10px; }
+
+        .fade-in { animation: fadeIn 0.2s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+
+        .grid-item {
+            aspect-ratio: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            user-select: none;
+        }
+
+        .grid-item.available {
+            background-color: #1d3a2b;
+            border: 1px solid #2ecc71;
+            color: #2ecc71;
+        }
+        .grid-item.available:hover { background-color: #234b36; }
+
+        .grid-item.yours {
+            background-color: #f5b041;
+            border: 1px solid #f5b041;
+            color: #000;
+            box-shadow: 0 0 6px rgba(245, 176, 65, 0.5);
+        }
+
+        .grid-item.sold {
+            background-color: #222634;
+            border: 1px solid #444b5e;
+            color: #8b92a5;
+            cursor: not-allowed;
+            text-decoration: line-through;
+        }
+
+        #cartelaModal {
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(4px);
+        }
+
+        /* Compact board numbers - no scroll */
+        .board-number {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 3px;
+            font-size: 9px;
+            font-weight: 700;
+            background: #1a1d27;
+            border: 1px solid #2a2f3d;
+            color: #94a3b8;
+            transition: all 0.15s;
+            height: 100%;
+            min-height: 0;
+        }
+        .board-number.called {
+            background: #1d3a2b;
+            border-color: #2ecc71;
+            color: #2ecc71;
+        }
+        .board-number.latest {
+            background: #f5b041;
+            border-color: #fde68a;
+            color: #000;
+            box-shadow: 0 0 8px rgba(245, 176, 65, 0.6);
+            transform: scale(1.05);
+            z-index: 2;
+        }
+
+        .live-cartela-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            aspect-ratio: 1;
+            font-size: 8px;
+            font-weight: 700;
+            border-radius: 2px;
+            background-color: #12141c;
+            border: 1px solid #333a4e;
+            color: #cbd5e1;
+        }
+        .live-cartela-cell.marked {
+            background-color: #1d3a2b;
+            border-color: #2ecc71;
+            color: #2ecc71;
+        }
+        .live-cartela-cell.free {
+            background-color: #1d3a2b;
+            border-color: #2ecc71;
+            color: #2ecc71;
+        }
+
+        .winner-cartela-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            aspect-ratio: 1;
+            font-size: 10px;
+            font-weight: 700;
+            border-radius: 4px;
+            background-color: #12141c;
+            border: 1px solid #333a4e;
+            color: #cbd5e1;
+        }
+        .winner-cartela-cell.marked {
+            background-color: #1d3a2b;
+            border-color: #2ecc71;
+            color: #2ecc71;
+        }
+        .winner-cartela-cell.free {
+            background-color: #1d3a2b;
+            border-color: #2ecc71;
+            color: #2ecc71;
+        }
+        .winner-cartela-cell.win-cell {
+            background-color: #f5b041;
+            border-color: #fde68a;
+            color: #000;
+            box-shadow: 0 0 6px rgba(245,176,65,0.7);
+        }
+
+        @keyframes winPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(245, 176, 65, 0.6); }
+            50% { box-shadow: 0 0 0 6px rgba(245, 176, 65, 0); }
+        }
+        .winner-card {
+            animation: winPulse 1.5s infinite;
+        }
+
+        /* Sound button */
+        .sound-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .sound-btn.on {
+            background: #1d3a2b;
+            border: 1px solid #2ecc71;
+            color: #2ecc71;
+        }
+        .sound-btn.off {
+            background: #2a1a1a;
+            border: 1px solid #e74c3c;
+            color: #e74c3c;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <div class="flex-shrink-0 bg-[#12141c] border-b border-[#333a4e] shadow-lg z-20">
+        <div class="flex justify-between items-center p-2.5">
+            <div class="flex items-center gap-2">
+                <div class="bg-amber-500 text-black w-8 h-8 rounded-lg flex items-center justify-center font-black text-base">አ</div>
+                <div>
+                    <h1 class="text-amber-400 font-black text-sm leading-tight">አይፈራም ጋሜ ቢንጎ</h1>
+                    <p class="text-slate-400 text-[9px] font-semibold tracking-wide">AYFERAM GAME BINGO</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <!-- SOUND TOGGLE -->
+                <div id="soundBtn" class="sound-btn on" onclick="toggleSound()" title="Sound On/Off">
+                    🔊
+                </div>
+                <div class="text-right">
+                    <div class="text-emerald-400 font-black text-base"><span id="userBalance">50.00</span> ETB</div>
+                    <div class="text-slate-400 text-[10px]">ID: 64201</div>
+                </div>
+            </div>
+        </div>
+        <div class="px-2.5 pb-1.5 flex justify-between items-center">
+            <p id="connectionStatus" class="text-emerald-400 text-[10px] font-bold">● Connected</p>
+            <div class="text-[10px] text-slate-400">
+                Round: <span id="headerRound" class="text-amber-400 font-bold">1</span> | 
+                <span id="headerStatus" class="text-emerald-400 font-bold">CHOOSING</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex flex-col max-w-4xl w-full mx-auto overflow-hidden p-2 pb-20 relative">
+        
+        <div id="statusMessage" class="text-center text-xs font-bold h-4 mb-1 transition-all"></div>
+
+        <!-- CARTELA STORE -->
+        <div id="tab-cartela" class="tab-content active flex flex-col h-full gap-1.5">
+            
+            <div class="bg-[#191c26] border border-[#4a3b1c] rounded-xl p-2 flex-shrink-0">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="text-[11px] font-bold text-slate-300">ROUND <span id="roundIdDisplay" class="text-amber-400">1</span></span>
+                    <span id="timerBox" class="text-[11px] font-bold text-black bg-amber-400 px-2 py-0.5 rounded">
+                        CHOOSING: <span id="timerDisplay">30</span>s
+                    </span>
+                </div>
+                <div class="flex justify-between items-center text-[10px]">
+                    <span class="text-slate-400">Status: <span id="roundStatusDisplay" class="text-amber-400 font-bold">WAITING</span></span>
+                    <div class="flex gap-2">
+                        <span>Players: <span id="storePlayers" class="text-blue-400 font-bold">1</span></span>
+                        <span>Prize: <span id="storePrize" class="text-purple-400 font-bold">0</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-[#191c26] border border-[#333a4e] rounded-xl flex flex-col flex-1 overflow-hidden">
+                <div class="p-1.5 border-b border-[#333a4e] flex justify-between items-center flex-shrink-0">
+                    <h2 class="text-xs font-bold text-amber-400">CARTELA STORE (600)</h2>
+                    <input type="text" id="cartelaSearch" placeholder="Search..." oninput="filterCartelas()" 
+                           class="bg-[#12141c] border border-[#333a4e] rounded px-2 py-0.5 text-[10px] text-white w-16 focus:outline-none focus:border-amber-400">
+                </div>
+                
+                <div class="flex-1 overflow-y-auto p-1.5" id="gridScrollArea">
+                    <div id="cartelaGrid" class="grid gap-1" style="grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- LIVE TAB - Compact, no scroll -->
+        <div id="tab-live" class="tab-content hidden flex-col h-full gap-1 overflow-hidden">
+
+            <!-- Status -->
+            <div class="bg-[#191c26] border border-[#333a4e] rounded-lg p-1 flex-shrink-0">
+                <div class="flex gap-1 text-[9px] font-bold">
+                    <div class="bg-emerald-700 text-white px-1.5 py-0.5 rounded">GAME <span id="liveRoundId">1</span></div>
+                    <div class="bg-amber-600 text-black px-1.5 py-0.5 rounded">BET 10</div>
+                    <div class="bg-purple-600 text-white px-1.5 py-0.5 rounded">PRIZE <span id="livePrize">0</span></div>
+                    <div class="bg-blue-600 text-white px-1.5 py-0.5 rounded">P <span id="livePlayers">1</span></div>
+                </div>
+            </div>
+
+            <!-- Called Ball -->
+            <div class="bg-[#191c26] border border-[#333a4e] rounded-lg p-1.5 flex-shrink-0 flex items-center justify-between">
+                <div class="text-center">
+                    <div class="text-[8px] text-slate-400 font-bold">CALLED</div>
+                    <div class="text-sm font-black"><span id="calledCount">0</span>/75</div>
+                </div>
+
+                <div id="currentBallBig" class="w-12 h-12 rounded-full bg-[#1a1d27] border-3 border-[#333a4e] flex items-center justify-center text-base font-black text-slate-500">
+                    -
+                </div>
+
+                <div class="flex gap-1">
+                    <div id="recent1" class="w-6 h-6 rounded-full bg-[#1a1d27] border border-[#333a4e] flex items-center justify-center text-[8px] font-bold text-slate-500">-</div>
+                    <div id="recent2" class="w-6 h-6 rounded-full bg-[#1a1d27] border border-[#333a4e] flex items-center justify-center text-[8px] font-bold text-slate-500">-</div>
+                </div>
+            </div>
+
+            <!-- Board + Cartelas (NO SCROLL) -->
+            <div class="flex-1 flex gap-1 overflow-hidden min-h-0">
+
+                <!-- LEFT: Compact Board -->
+                <div class="bg-[#191c26] border border-[#333a4e] rounded-lg p-1 flex flex-col w-[60%] overflow-hidden">
+                    <div class="grid grid-cols-5 gap-0.5 mb-0.5 flex-shrink-0">
+                        <div class="text-center text-[9px] font-black text-emerald-400 bg-emerald-900/40 rounded py-0.5">B</div>
+                        <div class="text-center text-[9px] font-black text-rose-400 bg-rose-900/40 rounded py-0.5">I</div>
+                        <div class="text-center text-[9px] font-black text-amber-400 bg-amber-900/40 rounded py-0.5">N</div>
+                        <div class="text-center text-[9px] font-black text-blue-400 bg-blue-900/40 rounded py-0.5">G</div>
+                        <div class="text-center text-[9px] font-black text-purple-400 bg-purple-900/40 rounded py-0.5">O</div>
+                    </div>
+                    <!-- This grid fills remaining height, no scroll -->
+                    <div id="fullBoard" class="grid grid-cols-5 gap-0.5 flex-1" style="grid-template-rows: repeat(15, 1fr);"></div>
+                </div>
+
+                <!-- RIGHT: Cartelas -->
+                <div class="bg-[#191c26] border border-[#333a4e] rounded-lg flex flex-col w-[40%] overflow-hidden">
+                    <div class="p-1 border-b border-[#333a4e] bg-[#12141c] flex-shrink-0">
+                        <h2 class="text-[9px] font-bold text-amber-400">YOUR CARTELAS</h2>
+                    </div>
+                    <div class="flex-1 overflow-y-auto p-1" id="liveCartelasContainer">
+                        <div id="liveCartelasGrid" class="flex flex-col gap-1"></div>
+                        <div id="noCartelasMsg" class="text-center text-[9px] text-slate-500 mt-3 px-1">
+                            No cartela yet
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Home -->
+        <div id="tab-home" class="tab-content hidden flex-col items-center justify-center h-full text-slate-500">
+            <div class="text-center">
+                <div class="text-4xl mb-2">🎯</div>
+                <h2 class="text-lg font-bold text-amber-400 mb-1">አይፈራም ጋሜ ቢንጎ</h2>
+                <p class="text-xs text-slate-400">AYFERAM GAME BINGO</p>
+            </div>
+        </div>
+
+        <!-- Wallet -->
+        <div id="tab-wallet" class="tab-content hidden flex-col items-center justify-center h-full text-slate-500">
+            <h2 class="text-lg font-bold text-slate-300 mb-2">Wallet</h2>
+            <p class="text-2xl font-black text-emerald-400"><span id="walletBalanceDisplay">50.00</span> ETB</p>
+        </div>
+    </div>
+
+    <!-- Bottom Nav -->
+    <div class="fixed bottom-0 left-0 w-full bg-[#0d0f14] border-t border-[#333a4e] flex justify-around p-1.5 z-30">
+        <div class="nav-item flex flex-col items-center text-slate-400 cursor-pointer hover:text-amber-400 text-[9px] gap-0.5" data-target="tab-home">
+            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+            <span>Home</span>
+        </div>
+        <div class="nav-item active flex flex-col items-center text-amber-400 text-[9px] gap-0.5 cursor-pointer" data-target="tab-cartela">
+            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M22 10V6c0-1.1-.9-2-2-2H4c-1.1 0-1.99.9-1.99 2v4c1.1 0 1.99.9 1.99 2s-.89 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2zm-2-1.46c-1.19.69-2 1.99-2 3.46s.81 2.77 2 3.46V18H4v-2.54c1.19-.69 2-1.99 2-3.46 0-1.48-.8-2.77-1.99-3.46L4 6h16v2.54zM11 15h2v2h-2zm0-4h2v2h-2zm0-4h2v2h-2z"/></svg>
+            <span>Cartela</span>
+        </div>
+        <div class="nav-item flex flex-col items-center text-slate-400 cursor-pointer hover:text-amber-400 text-[9px] gap-0.5" data-target="tab-live">
+            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm3-3c-.83 0-1.5-.67-1.5-1.5S17.67 9 18.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+            <span>Live</span>
+        </div>
+        <div class="nav-item flex flex-col items-center text-slate-400 cursor-pointer hover:text-amber-400 text-[9px] gap-0.5" data-target="tab-wallet">
+            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+            <span>Wallet</span>
+        </div>
+    </div>
+
+    <!-- Cartela Modal -->
+    <div id="cartelaModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4">
+        <div class="bg-[#191c26] border border-amber-400 rounded-2xl w-full max-w-xs overflow-hidden shadow-2xl fade-in">
+            <div class="flex justify-between items-center p-3 border-b border-[#333a4e] bg-[#12141c]">
+                <h3 class="font-bold text-amber-400 text-sm" id="modalTitle">Cartela</h3>
+                <button onclick="closeModal()" class="text-slate-400 hover:text-white bg-slate-800 rounded-full w-6 h-6 flex items-center justify-center text-xs">&times;</button>
+            </div>
+            
+            <div class="p-3">
+                <div class="grid grid-cols-5 gap-1 text-center mb-3">
+                    <div class="font-black text-amber-400 text-xs py-0.5">B</div>
+                    <div class="font-black text-amber-400 text-xs py-0.5">I</div>
+                    <div class="font-black text-amber-400 text-xs py-0.5">N</div>
+                    <div class="font-black text-amber-400 text-xs py-0.5">G</div>
+                    <div class="font-black text-amber-400 text-xs py-0.5">O</div>
+                    <div id="modalGridCells" class="contents"></div>
+                </div>
+                
+                <div class="flex gap-2">
+                    <button onclick="unpickCurrentCartela()" id="unpickBtn" class="flex-1 bg-rose-900/50 border border-rose-500/50 text-rose-400 font-bold py-2 rounded-lg text-xs">Unpick</button>
+                    <button onclick="confirmBuy()" id="buyBtn" class="flex-1 bg-amber-500 text-black font-bold py-2 rounded-lg text-xs hover:bg-amber-400">Buy (10 ETB)</button>
+                </div>
+            </div>
+        </div>
+    </div>
+  
+    <!-- Winner Modal -->
+    <div id="winnerModal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+        <div class="bg-[#191c26] border-2 border-amber-400 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl fade-in">
+            <div class="p-3 border-b border-[#333a4e] bg-gradient-to-r from-amber-900/40 to-[#12141c] flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <span class="text-2xl">🏆</span>
+                    <div>
+                        <h3 class="font-black text-amber-400 text-sm">WE HAVE A WINNER!</h3>
+                        <p class="text-[10px] text-slate-400">Round <span id="winnerRoundId">-</span></p>
+                    </div>
+                </div>
+                <button onclick="closeWinnerModal()" class="text-slate-400 hover:text-white bg-slate-800 rounded-full w-7 h-7 flex items-center justify-center text-sm">&times;</button>
+            </div>
+
+            <div id="personalWinBanner" class="hidden bg-gradient-to-r from-emerald-700 to-emerald-600 px-4 py-2 text-center border-b border-emerald-400">
+                <div class="text-white font-black text-base">🎉 YOU WIN! 🎉</div>
+                <div class="text-emerald-100 text-xs">Prize: <span id="personalPrize" class="font-bold">0.00</span> ETB</div>
+            </div>
+
+            <div class="p-3 max-h-[45vh] overflow-y-auto" id="winnersListContainer"></div>
+
+            <div class="p-2 border-t border-[#333a4e] bg-[#12141c] flex justify-between items-center text-xs">
+                <span class="text-slate-400">Total: <span id="winnerTotalPrize" class="text-amber-400 font-bold">0.00</span></span>
+                <span class="text-slate-400">Winners: <span id="winnerCount" class="text-amber-400 font-bold">0</span></span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+
+        // ====================== STATE ======================
+        let activeTicketsTracker = {}; 
+        let myPickedCartelas = []; 
+        let currentModalCartelaId = null;
+        let latestDrawnBall = null;
+        let currentCalledBalls = [];
+        let currentPrize = 0;
+        let userBalance = 50.00;
+        let roundNumber = 1;
+        let soundEnabled = true;          // <-- Sound toggle
+
+        let gamePhase = 'CHOOSING';
+        let choosingTimer = 30;
+        let gameInterval = null;
+        let drawInterval = null;
+        let availableBalls = [];
+
+        // ====================== SOUND SYSTEM ======================
+        const amharicNumbers = {
+            1:"አንድ",2:"ሁለት",3:"ሦስት",4:"አራት",5:"አምስት",6:"ስድስት",7:"ሰባት",8:"ስምንት",9:"ዘጠኝ",10:"አስር",
+            11:"አስራ አንድ",12:"አስራ ሁለት",13:"አስራ ሦስት",14:"አስራ አራት",15:"አስራ አምስት",
+            16:"አስራ ስድስት",17:"አስራ ሰባት",18:"አስራ ስምንት",19:"አስራ ዘጠኝ",20:"ሃያ",
+            21:"ሃያ አንድ",22:"ሃያ ሁለት",23:"ሃያ ሦስት",24:"ሃያ አራት",25:"ሃያ አምስት",
+            26:"ሃያ ስድስት",27:"ሃያ ሰባት",28:"ሃያ ስምንት",29:"ሃያ ዘጠኝ",30:"ሰላሳ",
+            31:"ሰላሳ አንድ",32:"ሰላሳ ሁለት",33:"ሰላሳ ሦስት",34:"ሰላሳ አራት",35:"ሰላሳ አምስት",
+            36:"ሰላሳ ስድስት",37:"ሰላሳ ሰባት",38:"ሰላሳ ስምንት",39:"ሰላሳ ዘጠኝ",40:"አርባ",
+            41:"አርባ አንድ",42:"አርባ ሁለት",43:"አርባ ሦስት",44:"አርባ አራት",45:"አርባ አምስት",
+            46:"አርባ ስድስት",47:"አርባ ሰባት",48:"አርባ ስምንት",49:"አርባ ዘጠኝ",50:"ሃምሳ",
+            51:"ሃምሳ አንድ",52:"ሃምሳ ሁለት",53:"ሃምሳ ሦስት",54:"ሃምሳ አራት",55:"ሃምሳ አምስት",
+            56:"ሃምሳ ስድስት",57:"ሃምሳ ሰባት",58:"ሃምሳ ስምንት",59:"ሃምሳ ዘጠኝ",60:"ስልሳ",
+            61:"ስልሳ አንድ",62:"ስልሳ ሁለት",63:"ስልሳ ሦስት",64:"ስልሳ አራት",65:"ስልሳ አምስት",
+            66:"ስልሳ ስድስት",67:"ስልሳ ሰባት",68:"ስልሳ ስምንት",69:"ስልሳ ዘጠኝ",70:"ሰባ",
+            71:"ሰባ አንድ",72:"ሰባ ሁለት",73:"ሰባ ሦስት",74:"ሰባ አራት",75:"ሰባ አምስት"
+        };
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const btn = document.getElementById('soundBtn');
+            if (soundEnabled) {
+                btn.className = 'sound-btn on';
+                btn.innerHTML = '🔊';
+                btn.title = 'Sound ON - Click to mute';
+                showMessage('Sound Enabled', 'success');
+            } else {
+                btn.className = 'sound-btn off';
+                btn.innerHTML = '🔇';
+                btn.title = 'Sound OFF - Click to enable';
+                showMessage('Sound muted', 'info');
+                speechSynthesis.cancel(); // Stop any current speech
+            }
+        }
+
+        function speakNumber(num) {
+            if (!soundEnabled || !window.speechSynthesis) return;
+
+            speechSynthesis.cancel(); // Stop previous
+
+            const letter = num <= 15 ? "ቢ" : num <= 30 ? "አይ" : num <= 45 ? "ኤን" : num <= 60 ? "ጂ" : "ኦ";
+            const text = `${letter} ${amharicNumbers[num] || num}`;
+
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'am-ET';
+            utter.rate = 0.9;
+            utter.pitch = 1.0;
+            utter.volume = 1.0;
+
+            // Try Amharic voice
+            const voices = speechSynthesis.getVoices();
+            const preferred = voices.find(v => 
+                v.lang.startsWith('am') || 
+                v.lang.includes('Ethi') || 
+                v.name.toLowerCase().includes('amharic')
+            );
+            if (preferred) utter.voice = preferred;
+
+            speechSynthesis.speak(utter);
+        }
+
+        // ====================== GRID GENERATOR (Unique for 1-600) ======================
+        function generateLocalGrid(id) {
+            const grid = { B: [], I: [], N: [], G: [], O: [] };
+            const ranges = { B:[1,15], I:[16,30], N:[31,45], G:[46,60], O:[61,75] };
+
+            function seededRandom(seed) {
+                let s = seed;
+                return function() {
+                    s = (s * 1664525 + 1013904223) % 4294967296;
+                    return s / 4294967296;
+                };
+            }
+
+            Object.keys(ranges).forEach((letter, colIndex) => {
+                const [min, max] = ranges[letter];
+                let numbers = [];
+                for (let n = min; n <= max; n++) numbers.push(n);
+
+                // Strong unique seed per cartela ID
+                const rand = seededRandom(id * 9973 + colIndex * 7919 + 1234567);
+                for (let i = numbers.length - 1; i > 0; i--) {
+                    const j = Math.floor(rand() * (i + 1));
+                    [numbers[i], numbers[j]] = [numbers[j], numbers[i]];
+                }
+                grid[letter] = numbers.slice(0, 5);
+            });
+            grid.N[2] = 'FREE';
+            return grid;
+        }
+
+        // ====================== BINGO PATTERN CHECKING ======================
+        function isMarked(val, calledSet) {
+            return val === 'FREE' || calledSet.has(String(val));
+        }
+
+        function checkBingoPatterns(grid, calledBalls) {
+            const calledSet = new Set(calledBalls.map(String));
+            const letters = ['B', 'I', 'N', 'G', 'O'];
+
+            // Rows
+            for (let row = 0; row < 5; row++) {
+                let complete = true;
+                for (let col = 0; col < 5; col++) {
+                    if (!isMarked(grid[letters[col]][row], calledSet)) { complete = false; break; }
+                }
+                if (complete) return { type: 'ROW', index: row };
+            }
+
+            // Columns
+            for (let col = 0; col < 5; col++) {
+                let complete = true;
+                for (let row = 0; row < 5; row++) {
+                    if (!isMarked(grid[letters[col]][row], calledSet)) { complete = false; break; }
+                }
+                if (complete) return { type: 'COLUMN', letter: letters[col] };
+            }
+
+            // Main Diagonal
+            let mainDiag = true;
+            for (let i = 0; i < 5; i++) {
+                if (!isMarked(grid[letters[i]][i], calledSet)) { mainDiag = false; break; }
+            }
+            if (mainDiag) return { type: 'DIAGONAL', direction: 'main' };
+
+            // Anti Diagonal
+            let antiDiag = true;
+            for (let i = 0; i < 5; i++) {
+                if (!isMarked(grid[letters[i]][4 - i], calledSet)) { antiDiag = false; break; }
+            }
+            if (antiDiag) return { type: 'DIAGONAL', direction: 'anti' };
+
+            // Four Corners
+            if (isMarked(grid.B[0], calledSet) && isMarked(grid.B[4], calledSet) &&
+                isMarked(grid.O[0], calledSet) && isMarked(grid.O[4], calledSet)) {
+                return { type: 'CORNERS' };
+            }
+
+            return null;
+        }
+
+        function checkAllPlayerCartelas() {
+            const winners = [];
+            myPickedCartelas.forEach(cartelaId => {
+                const grid = generateLocalGrid(cartelaId);
+                const pattern = checkBingoPatterns(grid, currentCalledBalls);
+                if (pattern) {
+                    winners.push({
+                        userId: 'user_123',
+                        username: 'You',
+                        cartelaId,
+                        prize: currentPrize || 50,
+                        pattern,
+                        grid
+                    });
+                }
+            });
+            return winners;
+        }
+
+        function getWinningCells(pattern) {
+            const cells = new Set();
+            const letters = ['B', 'I', 'N', 'G', 'O'];
+            if (!pattern) return cells;
+
+            if (pattern.type === 'ROW') {
+                for (let c = 0; c < 5; c++) cells.add(`\( {letters[c]}- \){pattern.index}`);
+            } else if (pattern.type === 'COLUMN') {
+                for (let r = 0; r < 5; r++) cells.add(`\( {pattern.letter}- \){r}`);
+            } else if (pattern.type === 'DIAGONAL') {
+                if (pattern.direction === 'main') {
+                    cells.add('B-0'); cells.add('I-1'); cells.add('N-2'); cells.add('G-3'); cells.add('O-4');
+                } else {
+                    cells.add('B-4'); cells.add('I-3'); cells.add('N-2'); cells.add('G-1'); cells.add('O-0');
+                }
+            } else if (pattern.type === 'CORNERS') {
+                cells.add('B-0'); cells.add('B-4'); cells.add('O-0'); cells.add('O-4');
+            }
+            return cells;
+        }
+
+        function formatPattern(pattern) {
+            if (!pattern) return '';
+            if (pattern.type === 'ROW') return `Row ${pattern.index + 1}`;
+            if (pattern.type === 'COLUMN') return `${pattern.letter} Column`;
+            if (pattern.type === 'DIAGONAL') return pattern.direction === 'main' ? 'Main Diagonal' : 'Anti Diagonal';
+            if (pattern.type === 'CORNERS') return 'Four Corners';
+            return pattern.type;
+        }
+
+        // ====================== FULL BOARD (Compact) ======================
+        function buildFullBoard() {
+            const container = document.getElementById('fullBoard');
+            container.innerHTML = '';
+            const columns = [
+                [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+                [16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],
+                [31,32,33,34,35,36,37,38,39,40,41,42,43,44,45],
+                [46,47,48,49,50,51,52,53,54,55,56,57,58,59,60],
+                [61,62,63,64,65,66,67,68,69,70,71,72,73,74,75]
+            ];
+            for (let row = 0; row < 15; row++) {
+                for (let col = 0; col < 5; col++) {
+                    const num = columns[col][row];
+                    const div = document.createElement('div');
+                    div.id = `board-${num}`;
+                    div.className = 'board-number';
+                    div.textContent = num;
+                    container.appendChild(div);
+                }
+            }
+        }
+
+        function updateFullBoard(calledBalls) {
+            document.querySelectorAll('.board-number').forEach(el => {
+                el.classList.remove('called', 'latest');
+            });
+            if (!calledBalls) return;
+            calledBalls.forEach(num => {
+                const el = document.getElementById(`board-${num}`);
+                if (el) {
+                    el.classList.add('called');
+                    if (num === latestDrawnBall) el.classList.add('latest');
+                }
+            });
+        }
+
+        // ====================== GAME FLOW ======================
+        function startChoosingPhase() {
+            gamePhase = 'CHOOSING';
+            choosingTimer = 30;
+            currentCalledBalls = [];
+            latestDrawnBall = null;
+            availableBalls = Array.from({length: 75}, (_, i) => i + 1);
+
+            updatePhaseUI();
+            updateCalledUI(null, []);
+            updateFullBoard([]);
+
+            if (gameInterval) clearInterval(gameInterval);
+            if (drawInterval) clearInterval(drawInterval);
+
+            gameInterval = setInterval(() => {
+                choosingTimer--;
+                document.getElementById('timerDisplay').textContent = choosingTimer;
+                if (choosingTimer <= 0) {
+                    clearInterval(gameInterval);
+                    startPlayingPhase();
+                }
+            }, 1000);
+        }
+
+        function startPlayingPhase() {
+            gamePhase = 'PLAYING';
+            updatePhaseUI();
+            switchToTab('tab-live');
+
+            drawInterval = setInterval(() => {
+                if (availableBalls.length === 0 || gamePhase !== 'PLAYING') {
+                    clearInterval(drawInterval);
+                    return;
+                }
+
+                const idx = Math.floor(Math.random() * availableBalls.length);
+                const ball = availableBalls.splice(idx, 1)[0];
+                
+                latestDrawnBall = ball;
+                currentCalledBalls.push(ball);
+
+                updateFullBoard(currentCalledBalls);
+                updateCalledUI(ball, currentCalledBalls);
+                updateLiveCartelasMarks(currentCalledBalls);
+
+                // Speak with sound check
+                speakNumber(ball);
+
+                // Check win
+                const winners = checkAllPlayerCartelas();
+                if (winners.length > 0) {
+                    clearInterval(drawInterval);
+                    declareWinner(winners);
+                }
+            }, 3200);
+        }
+
+        function declareWinner(winners) {
+            gamePhase = 'WINNER';
+            updatePhaseUI();
+
+            const data = {
+                roundId: roundNumber,
+                totalPrize: currentPrize || 50,
+                winners,
+                calledBalls: currentCalledBalls
+            };
+
+            showWinnerModal(data, 'user_123');
+            showMessage('🎉 BINGO! You won!', 'success');
+
+            const totalWin = winners.reduce((s, w) => s + w.prize, 0);
+            userBalance += totalWin;
+            updateBalance(userBalance);
+
+            setTimeout(() => {
+                closeWinnerModal();
+                roundNumber++;
+                myPickedCartelas = [];
+                activeTicketsTracker = {};
+                currentPrize = 0;
+                updatePrizeUI(0);
+                refreshGridUI();
+                renderLiveCartelas();
+                startChoosingPhase();
+            }, 5000);
+        }
+
+        function updatePhaseUI() {
+            const timerBox = document.getElementById('timerBox');
+            const statusEl = document.getElementById('roundStatusDisplay');
+            const headerStatus = document.getElementById('headerStatus');
+
+            document.getElementById('roundIdDisplay').textContent = roundNumber;
+            document.getElementById('liveRoundId').textContent = roundNumber;
+            document.getElementById('headerRound').textContent = roundNumber;
+
+            if (gamePhase === 'CHOOSING') {
+                timerBox.className = "text-[11px] font-bold text-black bg-amber-400 px-2 py-0.5 rounded";
+                timerBox.innerHTML = `CHOOSING: <span id="timerDisplay">${choosingTimer}</span>s`;
+                statusEl.textContent = 'WAITING';
+                headerStatus.textContent = 'CHOOSING';
+                headerStatus.className = "text-amber-400 font-bold";
+            } else if (gamePhase === 'PLAYING') {
+                timerBox.className = "text-[11px] font-bold text-white bg-emerald-600 px-2 py-0.5 rounded";
+                timerBox.innerHTML = `PLAYING...`;
+                statusEl.textContent = 'PLAYING';
+                headerStatus.textContent = 'PLAYING';
+                headerStatus.className = "text-emerald-400 font-bold";
+            } else {
+                timerBox.className = "text-[11px] font-bold text-black bg-purple-400 px-2 py-0.5 rounded";
+                timerBox.innerHTML = `WINNER!`;
+                statusEl.textContent = 'FINISHED';
+                headerStatus.textContent = 'WINNER';
+                headerStatus.className = "text-purple-400 font-bold";
+            }
+        }
+
+        // ====================== BUY LOGIC ======================
+        function confirmBuy() {
+            if (!currentModalCartelaId) return;
+            if (gamePhase !== 'CHOOSING') {
+                showMessage("Buying closed", "error");
+                return;
+            }
+            if (userBalance < 10) {
+                showMessage("Not enough balance!", "error");
+                return;
+            }
+            if (myPickedCartelas.includes(currentModalCartelaId)) {
+                showMessage("Already owned", "error");
+                return;
+            }
+            if (activeTicketsTracker[currentModalCartelaId]) {
+                showMessage("Already sold", "error");
+                return;
+            }
+
+            userBalance -= 10;
+            currentPrize += 8;
+            myPickedCartelas.push(currentModalCartelaId);
+            activeTicketsTracker[currentModalCartelaId] = true;
+
+            updateBalance(userBalance);
+            updatePrizeUI(currentPrize);
+            refreshGridUI();
+            renderLiveCartelas();
+
+            showMessage(`#${currentModalCartelaId} bought!`, "success");
+
+            document.getElementById('buyBtn').textContent = "Bought ✓";
+            document.getElementById('buyBtn').classList.add('opacity-50', 'pointer-events-none');
+            document.getElementById('unpickBtn').classList.remove('opacity-50', 'pointer-events-none');
+
+            setTimeout(() => {
+                closeModal();
+                switchToTab('tab-live');
+            }, 600);
+        }
+
+        function handleCartelaClick(cartelaId) {
+            if (gamePhase !== 'CHOOSING' && !myPickedCartelas.includes(cartelaId)) {
+                showMessage("Choosing time over", "error");
+                return;
+            }
+            openModal(cartelaId, generateLocalGrid(cartelaId));
+        }
+
+        function openModal(cartelaId, grid) {
+            currentModalCartelaId = cartelaId;
+            document.getElementById('modalTitle').textContent = `Cartela #${cartelaId}`;
+            
+            const cellsContainer = document.getElementById('modalGridCells');
+            cellsContainer.innerHTML = '';
+            
+            const letters = ['B', 'I', 'N', 'G', 'O'];
+            for (let row = 0; row < 5; row++) {
+                letters.forEach(letter => {
+                    const val = grid[letter][row];
+                    const cell = document.createElement('div');
+                    cell.className = `h-7 flex items-center justify-center rounded text-[11px] font-bold border ${
+                        val === 'FREE' ? 'bg-amber-900/50 text-amber-400 border-amber-600/50' : 'bg-[#12141c] text-slate-200 border-[#333a4e]'
+                    }`;
+                    cell.textContent = val;
+                    cellsContainer.appendChild(cell);
+                });
+            }
+
+            const buyBtn = document.getElementById('buyBtn');
+            const unpickBtn = document.getElementById('unpickBtn');
+
+            if (myPickedCartelas.includes(cartelaId)) {
+                buyBtn.textContent = "Owned ✓";
+                buyBtn.classList.add('opacity-50', 'pointer-events-none');
+                unpickBtn.classList.remove('opacity-50', 'pointer-events-none');
+            } else {
+                buyBtn.textContent = "Buy (10 ETB)";
+                buyBtn.classList.remove('opacity-50', 'pointer-events-none');
+                unpickBtn.classList.add('opacity-50', 'pointer-events-none');
+            }
+
+            document.getElementById('cartelaModal').classList.remove('hidden');
+            document.getElementById('cartelaModal').classList.add('flex');
+        }
+
+        function closeModal() {
+            document.getElementById('cartelaModal').classList.add('hidden');
+            document.getElementById('cartelaModal').classList.remove('flex');
+            currentModalCartelaId = null;
+        }
+
+        function unpickCurrentCartela() {
+            if (!currentModalCartelaId || !myPickedCartelas.includes(currentModalCartelaId)) return;
+            if (gamePhase !== 'CHOOSING') {
+                showMessage("Cannot unpick now", "error");
+                return;
+            }
+
+            const idx = myPickedCartelas.indexOf(currentModalCartelaId);
+            if (idx > -1) myPickedCartelas.splice(idx, 1);
+            delete activeTicketsTracker[currentModalCartelaId];
+
+            userBalance += 10;
+            currentPrize = Math.max(0, currentPrize - 8);
+            updateBalance(userBalance);
+            updatePrizeUI(currentPrize);
+            refreshGridUI();
+            renderLiveCartelas();
+            closeModal();
+            showMessage("Refunded", "success");
+        }
+
+        // ====================== UI HELPERS ======================
+        function updateBalance(amount) {
+            document.getElementById('userBalance').textContent = amount.toFixed(2);
+            document.getElementById('walletBalanceDisplay').textContent = amount.toFixed(2);
+        }
+
+        function updatePrizeUI(prize) {
+            document.getElementById('livePrize').textContent = prize;
+            document.getElementById('storePrize').textContent = prize;
+        }
+
+        function updatePlayersUI(count) {
+            document.getElementById('livePlayers').textContent = count;
+            document.getElementById('storePlayers').textContent = count;
+        }
+
+        function updateCalledUI(currentBall, calledBalls) {
+            const count = calledBalls ? calledBalls.length : 0;
+            document.getElementById('calledCount').textContent = count;
+
+            const big = document.getElementById('currentBallBig');
+            if (currentBall) {
+                big.textContent = currentBall;
+                big.className = "w-12 h-12 rounded-full bg-amber-500 border-3 border-amber-300 flex items-center justify-center text-base font-black text-black shadow-[0_0_12px_rgba(245,176,65,0.5)]";
+            } else {
+                big.textContent = "-";
+                big.className = "w-12 h-12 rounded-full bg-[#1a1d27] border-3 border-[#333a4e] flex items-center justify-center text-base font-black text-slate-500";
+            }
+
+            const recent = calledBalls ? calledBalls.slice(-3, -1).reverse() : [];
+            document.getElementById('recent1').textContent = recent[0] || '-';
+            document.getElementById('recent2').textContent = recent[1] || '-';
+        }
+
+        function renderLiveCartelas() {
+            const container = document.getElementById('liveCartelasGrid');
+            const noMsg = document.getElementById('noCartelasMsg');
+            container.innerHTML = '';
+
+            if (myPickedCartelas.length === 0) {
+                noMsg.classList.remove('hidden');
+                return;
+            }
+            noMsg.classList.add('hidden');
+
+            myPickedCartelas.forEach(cartelaId => {
+                const grid = generateLocalGrid(cartelaId);
+                const card = document.createElement('div');
+                card.className = "bg-[#12141c] border border-[#333a4e] rounded p-0.5";
+                
+                const title = document.createElement('div');
+                title.className = "text-[8px] text-center font-bold text-amber-400";
+                title.textContent = `#${cartelaId}`;
+                card.appendChild(title);
+
+                const gridEl = document.createElement('div');
+                gridEl.className = "grid grid-cols-5 gap-0.5";
+                
+                const letters = ['B', 'I', 'N', 'G', 'O'];
+                for (let row = 0; row < 5; row++) {
+                    letters.forEach(letter => {
+                        const val = grid[letter][row];
+                        const cell = document.createElement('div');
+                        cell.className = "live-cartela-cell";
+                        if (val === 'FREE') {
+                            cell.classList.add('free');
+                            cell.textContent = '★';
+                        } else {
+                            cell.textContent = val;
+                            cell.setAttribute('data-num', val);
+                        }
+                        gridEl.appendChild(cell);
+                    });
+                }
+                card.appendChild(gridEl);
+                container.appendChild(card);
+            });
+
+            updateLiveCartelasMarks(currentCalledBalls);
+        }
+
+        function updateLiveCartelasMarks(calledBalls) {
+            if (!calledBalls || calledBalls.length === 0) return;
+            const calledStr = calledBalls.map(String);
+            document.querySelectorAll('#liveCartelasGrid .live-cartela-cell').forEach(cell => {
+                const num = cell.getAttribute('data-num');
+                if (num && calledStr.includes(num)) cell.classList.add('marked');
+            });
+        }
+
+        function buildGridDOM() {
+            const container = document.getElementById('cartelaGrid');
+            container.innerHTML = '';
+            // 600 unique cartelas
+            for (let i = 1; i <= 600; i++) {
+                const div = document.createElement('div');
+                div.id = `cartela-${i}`;
+                div.className = "grid-item";
+                div.textContent = i;
+                div.onclick = () => handleCartelaClick(i);
+                container.appendChild(div);
+            }
+        }
+
+        function refreshGridUI() {
+            for (let i = 1; i <= 600; i++) {
+                const el = document.getElementById(`cartela-${i}`);
+                if (!el) continue;
+                if (myPickedCartelas.includes(i)) {
+                    el.className = "grid-item yours";
+                } else if (activeTicketsTracker[i]) {
+                    el.className = "grid-item sold";
+                } else {
+                    el.className = "grid-item available";
+                }
+            }
+        }
+
+        function showMessage(msg, type) {
+            const el = document.getElementById('statusMessage');
+            el.textContent = msg;
+            el.className = `text-center text-xs font-bold h-4 mb-1 transition-all ${
+                type === 'error' ? 'text-rose-400' : type === 'success' ? 'text-emerald-400' : 'text-amber-400'
+            }`;
+            setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 2500);
+        }
+
+        function filterCartelas() {
+            const query = document.getElementById('cartelaSearch').value.trim();
+            for (let i = 1; i <= 600; i++) {
+                const el = document.getElementById(`cartela-${i}`);
+                if (el) el.style.display = (query === '' || i.toString().includes(query)) ? 'flex' : 'none';
+            }
+        }
+
+        function switchToTab(targetId) {
+            document.querySelectorAll('.nav-item').forEach(nav => {
+                nav.classList.remove('active', 'text-amber-400');
+                nav.classList.add('text-slate-400');
+            });
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.add('hidden');
+                tab.classList.remove('active', 'flex');
+            });
+
+            const nav = document.querySelector(`[data-target="${targetId}"]`);
+            if (nav) {
+                nav.classList.remove('text-slate-400');
+                nav.classList.add('active', 'text-amber-400');
+            }
+            const tab = document.getElementById(targetId);
+            if (tab) {
+                tab.classList.remove('hidden');
+                tab.classList.add('active', 'flex');
+            }
+        }
+
+        // ====================== WINNER MODAL ======================
+        function showWinnerModal(data, myUserId) {
+            const modal = document.getElementById('winnerModal');
+            const listEl = document.getElementById('winnersListContainer');
+            const banner = document.getElementById('personalWinBanner');
+
+            document.getElementById('winnerRoundId').textContent = data.roundId;
+            document.getElementById('winnerTotalPrize').textContent = data.totalPrize.toFixed(2);
+            document.getElementById('winnerCount').textContent = data.winners.length;
+
+            const myWins = data.winners.filter(w => String(w.userId) === String(myUserId));
+            if (myWins.length > 0) {
+                document.getElementById('personalPrize').textContent = myWins.reduce((s, w) => s + w.prize, 0).toFixed(2);
+                banner.classList.remove('hidden');
+            } else {
+                banner.classList.add('hidden');
+            }
+
+            listEl.innerHTML = '';
+            const calledSet = new Set((data.calledBalls || []).map(String));
+
+            data.winners.forEach(winner => {
+                const isMe = String(winner.userId) === String(myUserId);
+                const card = document.createElement('div');
+                card.className = `bg-[#12141c] border rounded-lg p-2 mb-2 ${isMe ? 'border-emerald-500 winner-card' : 'border-[#333a4e]'}`;
+
+                const header = document.createElement('div');
+                header.className = "flex justify-between items-center mb-1 pb-1 border-b border-[#333a4e]";
+                header.innerHTML = `
+                    <div class="flex items-center gap-1">
+                        <span class="text-xs">${isMe ? '⭐' : '👤'}</span>
+                        <span class="text-xs font-bold \( {isMe ? 'text-emerald-400' : 'text-amber-400'}"> \){winner.username}${isMe ? ' (You)' : ''}</span>
+                        <span class="text-[9px] text-slate-500">#${winner.cartelaId}</span>
+                    </div>
+                    <span class="text-xs font-black text-emerald-400">+${winner.prize.toFixed(2)}</span>
+                `;
+                card.appendChild(header);
+
+                const patternBadge = document.createElement('div');
+                patternBadge.className = "text-[9px] text-slate-400 mb-1 uppercase font-bold";
+                patternBadge.textContent = formatPattern(winner.pattern);
+                card.appendChild(patternBadge);
+
+                const gridEl = document.createElement('div');
+                gridEl.className = "grid grid-cols-5 gap-0.5";
+                const letters = ['B', 'I', 'N', 'G', 'O'];
+                const winCells = getWinningCells(winner.pattern);
+
+                for (let row = 0; row < 5; row++) {
+                    letters.forEach(letter => {
+                        const val = winner.grid[letter][row];
+                        const cell = document.createElement('div');
+                        cell.className = "winner-cartela-cell";
+                        const key = `\( {letter}- \){row}`;
+
+                        if (val === 'FREE') {
+                            cell.classList.add('free');
+                            cell.textContent = '★';
+                        } else {
+                            cell.textContent = val;
+                            if (calledSet.has(String(val))) cell.classList.add('marked');
+                        }
+                        if (winCells.has(key)) cell.classList.add('win-cell');
+                        gridEl.appendChild(cell);
+                    });
+                }
+                card.appendChild(gridEl);
+                listEl.appendChild(card);
+            });
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeWinnerModal() {
+            document.getElementById('winnerModal').classList.add('hidden');
+            document.getElementById('winnerModal').classList.remove('flex');
+        }
+
+        // ====================== NAVIGATION ======================
+        document.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', () => {
+                switchToTab(item.getAttribute('data-target'));
+            });
+        });
+
+        // ====================== INIT ======================
+        buildGridDOM();
+        buildFullBoard();
+        updateBalance(userBalance);
+        updatePlayersUI(1);
+        startChoosingPhase();
+
+        // Load voices
+        if (window.speechSynthesis) {
+            speechSynthesis.getVoices();
+            speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+        }
+
+        document.getElementById('winnerModal').addEventListener('click', (e) => {
+            if (e.target.id === 'winnerModal') closeWinnerModal();
+        });
+    </script>
+</body>
+</html>
